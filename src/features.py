@@ -15,6 +15,21 @@ TYPE_CATEGORIES = [
 
 TYPE_FEATURES = [f"type_{category}" for category in TYPE_CATEGORIES]
 
+VELOCITY_FEATURES = [
+    "dest_txn_count_1",
+    "dest_amount_sum_1",
+    "dest_txn_count_6",
+    "dest_amount_sum_6",
+    "dest_txn_count_24",
+    "dest_amount_sum_24",
+    "orig_txn_count_1",
+    "orig_amount_sum_1",
+    "orig_txn_count_6",
+    "orig_amount_sum_6",
+    "orig_txn_count_24",
+    "orig_amount_sum_24",
+]
+
 
 def build_static_features(df: pd.DataFrame) -> pd.DataFrame:
     """
@@ -108,6 +123,64 @@ def build_static_features(df: pd.DataFrame) -> pd.DataFrame:
 
     return features
 
+
+def build_pre_transaction_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Generate static features available before a transaction is completed.
+
+    Does not use post-transaction balances, labels, account IDs,
+    or timestamps.
+    """
+
+    required_columns = [
+        "type",
+        "amount",
+        "oldbalanceOrg",
+        "oldbalanceDest",
+    ]
+
+    missing = set(required_columns) - set(df.columns)
+
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+
+    features = pd.DataFrame(index=df.index)
+
+    # 1. Original pre-transaction numeric features
+    numeric_columns = [
+        "amount",
+        "oldbalanceOrg",
+        "oldbalanceDest",
+    ]
+
+    for column in numeric_columns:
+        features[column] = df[column].astype("float32")
+
+    # 2. Engineered pre-transaction features
+    features["log_amount"] = np.log1p(df["amount"])
+
+    features["amount_to_balance_ratio"] = (
+        df["amount"] / (df["oldbalanceOrg"] + 1)
+    )
+
+    # 3. One-hot encode transaction type
+    type_dummies = pd.get_dummies(
+        df["type"],
+        prefix="type",
+        dtype="int8",
+    )
+
+    type_dummies = type_dummies.reindex(
+        columns=TYPE_FEATURES,
+        fill_value=0,
+    )
+
+    features = pd.concat(
+        [features, type_dummies],
+        axis=1,
+    )
+
+    return features.astype("float32")
 
 
 def _add_velocity_features(
@@ -242,3 +315,38 @@ def add_origin_velocity_features(
         prefix="orig",
         windows=windows,
     )
+
+def assemble_model_features(
+    static_features: pd.DataFrame,
+    velocity_features: pd.DataFrame,
+    expected_features: list[str],
+) -> pd.DataFrame:
+    """
+    Combine static and velocity features and enforce
+    the exact feature order expected by the trained model.
+    """
+
+    missing = set(expected_features) - (
+        set(static_features.columns) | set(velocity_features.columns)
+    )
+
+    if missing:
+        raise ValueError(f"Missing model features: {missing}")
+
+    combined = pd.concat(
+        [static_features, velocity_features],
+        axis=1,
+    )
+
+    if combined.columns.duplicated().any():
+        raise ValueError("Duplicate feature columns detected.")
+
+    extra = set(combined.columns) - set(expected_features)
+
+    if extra:
+        raise ValueError(f"Unexpected model features: {extra}")
+
+    # Enforce training-time feature order.
+    combined = combined[expected_features]
+
+    return combined.astype("float32")

@@ -1,6 +1,16 @@
 .venv/
+.venv-py314-backup/
 data/
-.ipynb_checkpoints/
+**/.ipynb_checkpoints/
 __pycache__/
 *.pyc
 .DS_Store
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
