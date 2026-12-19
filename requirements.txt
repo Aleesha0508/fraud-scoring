@@ -23,3 +23,5 @@ python-multipart==0.0.37
 # Testing
 pytest==9.2.0
 httpx==0.29.0
+
+redis>=5.0.0,<7.0.0

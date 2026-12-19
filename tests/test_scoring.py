@@ -29,6 +29,7 @@ def test_scoring_saves_decision_to_database(client, db_session):
     assert 0 <= result["score"] <= 1
     assert result["decision"] in ["allow", "flag"]
     assert result["model_version"] == "XGBoost Fraud Risk Scoring"
+    assert result["degraded"] is False
 
     # Verify database persistence.
     record = db_session.query(FraudDecision).one()
@@ -39,6 +40,7 @@ def test_scoring_saves_decision_to_database(client, db_session):
     assert record.decision == result["decision"]
     assert record.model_version == result["model_version"]
     assert record.latency_ms >= 0
+    assert record.degraded is False
 
 
 def test_high_risk_transaction_is_flagged(client, db_session):
@@ -63,6 +65,7 @@ def test_high_risk_transaction_is_flagged(client, db_session):
     result = response.json()
 
     assert result["decision"] == "flag"
+    assert result["degraded"] is False
     assert result["score"] >= 0.94921416
     assert len(result["reasons"]) > 0
 
@@ -70,6 +73,7 @@ def test_high_risk_transaction_is_flagged(client, db_session):
 
     assert record.decision == "flag"
     assert record.amount == 500000
+    assert record.degraded is False
 
 def test_database_failure_returns_503(client, db_session, monkeypatch):
     def fail_commit():
