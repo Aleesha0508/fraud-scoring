@@ -1,5 +1,6 @@
 
 import hashlib
+import os
 
 import pytest
 import redis
@@ -14,8 +15,14 @@ from app.models import APIKey, Client
 import app.main as main_module
 
 
-TEST_DATABASE_URL = "postgresql://localhost:5432/fraud_scoring_test"
-TEST_REDIS_URL = "redis://localhost:6379/15"
+TEST_DATABASE_URL = os.getenv(
+    "TEST_DATABASE_URL",
+    "postgresql://localhost:5432/fraud_scoring_test",
+)
+TEST_REDIS_URL = os.getenv(
+    "TEST_REDIS_URL",
+    "redis://localhost:6379/15",
+)
 TEST_REDIS_PREFIX = "test_vel"
 
 TEST_API_KEY = "test-client-api-key"
