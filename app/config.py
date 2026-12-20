@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     # Database
-    database_url: str = "postgresql://localhost:5432/fraud_scoring"
+    database_url: str = "postgresql+psycopg2://localhost:5432/fraud_scoring"
 
     # Temporary compatibility with the existing authentication module.
     # This will be removed when per-client API keys are implemented.
