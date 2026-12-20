@@ -3,11 +3,12 @@ import time
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from app.auth import verify_api_key
 from app.database import get_db
-from app.models import FraudDecision
+from app.models import Client, Decision, ModelVersion
 from app.schemas import (
     TransactionRequest,
     TransactionResponse,
@@ -17,17 +18,36 @@ from app.schemas import (
 )
 from app.scoring import build_scoring_features, predict_fraud
 from src.explain import explain_prediction
-from app.auth import verify_api_key
 
 
 router = APIRouter()
 
 
-def score_one_transaction(transaction, request, db):
+def get_active_model_version(db: Session) -> ModelVersion:
+    model_version = (
+        db.query(ModelVersion)
+        .filter(ModelVersion.active.is_(True))
+        .first()
+    )
+
+    if model_version is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No active model version is configured.",
+        )
+
+    return model_version
+
+
+def score_one_transaction(
+    transaction: TransactionRequest,
+    request: Request,
+    client: Client,
+    model_version: ModelVersion,
+):
     start_time = time.perf_counter()
 
     model = request.app.state.model
-    metadata = request.app.state.metadata
     threshold = request.app.state.threshold
     expected_features = request.app.state.features
 
@@ -51,27 +71,34 @@ def score_one_transaction(transaction, request, db):
 
     latency_ms = (time.perf_counter() - start_time) * 1000
 
-    record = FraudDecision(
-        transaction_type=transaction.type,
-        amount=transaction.amount,
-        fraud_score=score,
+    # Store the exact numerical features supplied to the model.
+    model_features = {
+        feature: float(value)
+        for feature, value in X.iloc[0].items()
+    }
+
+    record = Decision(
+        client_id=client.id,
+        account_id=transaction.nameOrig,
+        features=model_features,
+        score=score,
         decision=decision,
-        model_version=metadata["model_name"],
+        reasons=reasons,
+        model_version_id=model_version.id,
         latency_ms=latency_ms,
         degraded=degraded,
     )
 
-    return (
-        TransactionResponse(
-            score=score,
-            decision=decision,
-            reasons=reasons,
-            model_version=metadata["model_name"],
-            latency_ms=latency_ms,
-            degraded=degraded,
-        ),
-        record,
+    result = TransactionResponse(
+        score=score,
+        decision=decision,
+        reasons=reasons,
+        model_version=model_version.name,
+        latency_ms=latency_ms,
+        degraded=degraded,
     )
+
+    return result, record
 
 
 @router.post(
@@ -82,13 +109,16 @@ def score_transaction(
     transaction: TransactionRequest,
     request: Request,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    client: Client = Depends(verify_api_key),
 ):
     try:
+        model_version = get_active_model_version(db)
+
         result, record = score_one_transaction(
             transaction,
             request,
-            db,
+            client,
+            model_version,
         )
 
         db.add(record)
@@ -113,9 +143,18 @@ def score_batch(
     batch: BatchTransactionRequest,
     request: Request,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    client: Client = Depends(verify_api_key),
 ):
     batch_start = time.perf_counter()
+
+    try:
+        model_version = get_active_model_version(db)
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve active model version.",
+        )
 
     transactions = batch.transactions
 
@@ -144,7 +183,8 @@ def score_batch(
             result, record = score_one_transaction(
                 transaction,
                 request,
-                db,
+                client,
+                model_version,
             )
 
             results[original_index] = BatchTransactionResult(

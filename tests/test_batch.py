@@ -1,60 +1,47 @@
 
-from app.config import settings
-from app.models import FraudDecision
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.models import Decision
+
+
+API_HEADERS = {"X-API-Key": "test-client-api-key"}
+
+
+def make_transaction(step, amount, name):
+    return {
+        "step": step,
+        "type": "PAYMENT",
+        "amount": amount,
+        "nameOrig": name,
+        "oldbalanceOrg": 50000,
+        "nameDest": "M_BATCH_DEST",
+        "oldbalanceDest": 10000,
+    }
 
 
 def test_batch_scoring_returns_results_in_original_order(client, db_session):
     transactions = [
-        {
-            "step": 302,
-            "type": "PAYMENT",
-            "amount": 300,
-            "nameOrig": "C_BATCH_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_BATCH_DEST",
-            "oldbalanceDest": 10000,
-        },
-        {
-            "step": 300,
-            "type": "PAYMENT",
-            "amount": 100,
-            "nameOrig": "C_BATCH_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_BATCH_DEST",
-            "oldbalanceDest": 10000,
-        },
-        {
-            "step": 301,
-            "type": "PAYMENT",
-            "amount": 200,
-            "nameOrig": "C_BATCH_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_BATCH_DEST",
-            "oldbalanceDest": 10000,
-        },
+        make_transaction(302, 300, "C_BATCH_ORIG"),
+        make_transaction(300, 100, "C_BATCH_ORIG"),
+        make_transaction(301, 200, "C_BATCH_ORIG"),
     ]
 
     response = client.post(
         "/api/score/batch",
-        headers={"X-API-Key": settings.api_key},
+        headers=API_HEADERS,
         json={"transactions": transactions},
     )
 
     assert response.status_code == 200
-
     result = response.json()
 
     assert len(result["results"]) == 3
     assert [item["index"] for item in result["results"]] == [0, 1, 2]
 
-    # Results must correspond to the original input order.
-    assert [
-        item["transaction_id"] for item in result["results"]
-    ] == [
-        transactions[i].get("transaction_id")
-        or item["transaction_id"]
-        for i, item in enumerate(result["results"])
-    ]
+    assert all(
+        item["transaction_id"] is not None
+        for item in result["results"]
+    )
 
     assert result["degraded_count"] == 0
     assert result["latency_ms"] >= 0
@@ -65,15 +52,15 @@ def test_batch_scoring_returns_results_in_original_order(client, db_session):
         assert item["decision"] in ["allow", "flag"]
         assert item["degraded"] is False
 
-    # All successful decisions must be persisted.
-    records = db_session.query(FraudDecision).all()
+    records = db_session.query(Decision).all()
     assert len(records) == 3
+    assert all(record.client_id is not None for record in records)
 
 
 def test_batch_scoring_requires_at_least_one_transaction(client):
     response = client.post(
         "/api/score/batch",
-        headers={"X-API-Key": settings.api_key},
+        headers=API_HEADERS,
         json={"transactions": []},
     )
 
@@ -81,19 +68,15 @@ def test_batch_scoring_requires_at_least_one_transaction(client):
 
 
 def test_batch_scoring_rejects_more_than_500_transactions(client):
-    transaction = {
-        "step": 300,
-        "type": "PAYMENT",
-        "amount": 100,
-        "nameOrig": "C_BATCH_LIMIT",
-        "oldbalanceOrg": 50000,
-        "nameDest": "M_BATCH_LIMIT",
-        "oldbalanceDest": 10000,
-    }
+    transaction = make_transaction(
+        300,
+        100,
+        "C_BATCH_LIMIT",
+    )
 
     response = client.post(
         "/api/score/batch",
-        headers={"X-API-Key": settings.api_key},
+        headers=API_HEADERS,
         json={"transactions": [transaction] * 501},
     )
 
@@ -101,22 +84,33 @@ def test_batch_scoring_rejects_more_than_500_transactions(client):
 
 
 def test_batch_continues_after_individual_scoring_failure(
-    client, db_session, monkeypatch
+    client,
+    db_session,
+    monkeypatch,
 ):
     from app.routers import score as score_router
 
     original_function = score_router.score_one_transaction
-
     call_count = 0
 
-    def fail_second_transaction(transaction, request, db):
+    def fail_second_transaction(
+        transaction,
+        request,
+        client_record,
+        model_version,
+    ):
         nonlocal call_count
         call_count += 1
 
         if call_count == 2:
             raise RuntimeError("Internal test error")
 
-        return original_function(transaction, request, db)
+        return original_function(
+            transaction,
+            request,
+            client_record,
+            model_version,
+        )
 
     monkeypatch.setattr(
         score_router,
@@ -125,43 +119,18 @@ def test_batch_continues_after_individual_scoring_failure(
     )
 
     transactions = [
-        {
-            "step": 300,
-            "type": "PAYMENT",
-            "amount": 100,
-            "nameOrig": "C_PARTIAL_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_PARTIAL_DEST",
-            "oldbalanceDest": 10000,
-        },
-        {
-            "step": 301,
-            "type": "PAYMENT",
-            "amount": 200,
-            "nameOrig": "C_PARTIAL_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_PARTIAL_DEST",
-            "oldbalanceDest": 10000,
-        },
-        {
-            "step": 302,
-            "type": "PAYMENT",
-            "amount": 300,
-            "nameOrig": "C_PARTIAL_ORIG",
-            "oldbalanceOrg": 50000,
-            "nameDest": "M_PARTIAL_DEST",
-            "oldbalanceDest": 10000,
-        },
+        make_transaction(300, 100, "C_PARTIAL_ORIG"),
+        make_transaction(301, 200, "C_PARTIAL_ORIG"),
+        make_transaction(302, 300, "C_PARTIAL_ORIG"),
     ]
 
     response = client.post(
         "/api/score/batch",
-        headers={"X-API-Key": settings.api_key},
+        headers=API_HEADERS,
         json={"transactions": transactions},
     )
 
     assert response.status_code == 200
-
     results = response.json()["results"]
 
     assert results[0]["error"] is None
@@ -169,14 +138,13 @@ def test_batch_continues_after_individual_scoring_failure(
     assert results[1]["score"] is None
     assert results[2]["error"] is None
 
-    assert db_session.query(FraudDecision).count() == 2
-
-
-from sqlalchemy.exc import SQLAlchemyError
+    assert db_session.query(Decision).count() == 2
 
 
 def test_batch_database_failure_returns_503(
-    client, db_session, monkeypatch
+    client,
+    db_session,
+    monkeypatch,
 ):
     rollback_called = False
 
@@ -190,19 +158,15 @@ def test_batch_database_failure_returns_503(
     monkeypatch.setattr(db_session, "commit", fail_commit)
     monkeypatch.setattr(db_session, "rollback", track_rollback)
 
-    transaction = {
-        "step": 300,
-        "type": "PAYMENT",
-        "amount": 100,
-        "nameOrig": "C_BATCH_DB_FAILURE",
-        "oldbalanceOrg": 50000,
-        "nameDest": "M_BATCH_DB_FAILURE",
-        "oldbalanceDest": 10000,
-    }
+    transaction = make_transaction(
+        300,
+        100,
+        "C_BATCH_DB_FAILURE",
+    )
 
     response = client.post(
         "/api/score/batch",
-        headers={"X-API-Key": settings.api_key},
+        headers=API_HEADERS,
         json={"transactions": [transaction]},
     )
 

@@ -1,4 +1,6 @@
 
+import hashlib
+
 import pytest
 import redis
 
@@ -8,12 +10,18 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.database import Base, get_db
-from app.main import app
+from app.models import APIKey, Client
+import app.main as main_module
 
 
 TEST_DATABASE_URL = "postgresql://localhost:5432/fraud_scoring_test"
 TEST_REDIS_URL = "redis://localhost:6379/15"
 TEST_REDIS_PREFIX = "test_vel"
+
+TEST_API_KEY = "test-client-api-key"
+TEST_API_KEY_HASH = hashlib.sha256(
+    TEST_API_KEY.encode("utf-8")
+).hexdigest()
 
 test_engine = create_engine(
     TEST_DATABASE_URL,
@@ -32,12 +40,10 @@ def clear_test_redis():
         TEST_REDIS_URL,
         decode_responses=True,
     )
-
     try:
         keys = list(
             client.scan_iter(match=f"{TEST_REDIS_PREFIX}:*")
         )
-
         if keys:
             client.delete(*keys)
     finally:
@@ -47,7 +53,6 @@ def clear_test_redis():
 @pytest.fixture(scope="function")
 def db_session():
     Base.metadata.create_all(bind=test_engine)
-
     db = TestingSessionLocal()
 
     try:
@@ -59,21 +64,44 @@ def db_session():
 
 @pytest.fixture(scope="function")
 def client(db_session, monkeypatch):
-    # Isolate test Redis configuration before application startup.
-    monkeypatch.setattr(settings, "redis_url", TEST_REDIS_URL)
-    monkeypatch.setattr(settings, "redis_key_prefix", TEST_REDIS_PREFIX)
+    # Keep application startup seeding inside the test database.
+    monkeypatch.setattr(
+        main_module,
+        "SessionLocal",
+        TestingSessionLocal,
+    )
 
-    # Remove leftover keys from previous test runs.
+    monkeypatch.setattr(settings, "redis_url", TEST_REDIS_URL)
+    monkeypatch.setattr(
+        settings,
+        "redis_key_prefix",
+        TEST_REDIS_PREFIX,
+    )
+
+    # Create one test client and its hashed API key.
+    test_client_record = Client(name="Test Client")
+    db_session.add(test_client_record)
+    db_session.flush()
+
+    db_session.add(
+        APIKey(
+            client_id=test_client_record.id,
+            key_hash=TEST_API_KEY_HASH,
+            active=True,
+        )
+    )
+    db_session.commit()
+
     clear_test_redis()
 
     def override_get_db():
         yield db_session
 
-    app.dependency_overrides[get_db] = override_get_db
+    main_module.app.dependency_overrides[get_db] = override_get_db
 
     try:
-        with TestClient(app) as test_client:
+        with TestClient(main_module.app) as test_client:
             yield test_client
     finally:
-        app.dependency_overrides.clear()
+        main_module.app.dependency_overrides.clear()
         clear_test_redis()

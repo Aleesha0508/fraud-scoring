@@ -1,9 +1,12 @@
-import secrets
 
-from fastapi import HTTPException, Security, status
+import hashlib
+
+from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
+from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.database import get_db
+from app.models import APIKey, Client
 
 
 api_key_header = APIKeyHeader(
@@ -12,14 +15,43 @@ api_key_header = APIKeyHeader(
 )
 
 
-def verify_api_key(api_key: str | None = Security(api_key_header)):
-    if not api_key or not secrets.compare_digest(
-        api_key,
-        settings.api_key,
-    ):
+def verify_api_key(
+    api_key: str | None = Security(api_key_header),
+    db: Session = Depends(get_db),
+) -> Client:
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API key",
         )
 
-    return api_key
+    key_hash = hashlib.sha256(
+        api_key.encode("utf-8")
+    ).hexdigest()
+
+    stored_key = (
+        db.query(APIKey)
+        .filter(
+            APIKey.key_hash == key_hash,
+            APIKey.active.is_(True),
+        )
+        .first()
+    )
+
+    if stored_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+        )
+
+    client = db.query(Client).filter(
+        Client.id == stored_key.client_id
+    ).first()
+
+    if client is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key",
+        )
+
+    return client
