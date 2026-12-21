@@ -1,70 +1,52 @@
 # Real-Time Fraud Scoring System
 
-A machine learning-powered fraud risk scoring service that evaluates financial transactions using XGBoost, historical account activity, and SHAP explainability.
+A Dockerized transaction fraud-risk scoring service built with **FastAPI, XGBoost, Redis, and PostgreSQL**. It supports individual and batch scoring, SHAP-based explanations, persistent decision records, admin analytics, and Population Stability Index (PSI) drift monitoring.
 
-Built with Python, FastAPI, PostgreSQL, SQLAlchemy, and XGBoost.
+> **Dataset notice:** The model was developed using PaySim, a synthetic mobile-money transaction dataset. It does not contain real financial transactions. Results on this dataset do not establish performance on real-world financial fraud.
 
-> **Dataset notice:** This project uses PaySim, a synthetic mobile-money transaction dataset. It does not contain real financial transactions and the results should not be interpreted as evidence of real-world fraud detection performance.
+## Highlights
 
-## System Architecture
+- XGBoost model using 22 pre-transaction features.
+- Individual scoring and batch scoring (up to 500 transactions per request).
+- Redis-backed historical account-activity features.
+- SHAP explanations for transactions classified as `flag`.
+- PostgreSQL persistence for scoring decisions.
+- Separate API-key authentication for client scoring and admin analytics.
+- Admin statistics: decision counts, flag/degraded rates, latency percentiles, model-version breakdowns, hourly activity, and PSI.
+- Docker Compose stack containing the API, PostgreSQL, and Redis.
+- Pytest suite and GitHub Actions CI.
+
+## Architecture
 
 ![Fraud Scoring System Architecture](reports/architecture.png)
 
-## Model and Dataset
+Clients send authenticated transactions to the FastAPI service. The service builds historical activity features using Redis, scores transactions with the loaded XGBoost model, generates SHAP explanations for flagged predictions, and persists successful decisions in PostgreSQL. The admin endpoint reads stored decisions to calculate operational statistics and PSI drift indicators.
 
-**Dataset:** PaySim (Kaggle)
+## Dataset and Model
 
-| Metric | Value |
+**Dataset:** [PaySim](https://www.kaggle.com/datasets/ealaxi/paysim1)
+
+| Dataset statistic | Value |
 |---|---:|
-| Total transactions | 6,362,620 |
+| Transactions processed | 6,362,620 |
 | Fraudulent transactions | 8,213 |
 | Fraud prevalence | 0.1291% |
 | Model | XGBoost binary classifier |
-| Model features | 22 |
+| Model input features | 22 |
 
-Fraudulent transactions occur in the `TRANSFER` and `CASH_OUT` transaction categories in this dataset.
+In this dataset, fraudulent transactions occur in the `TRANSFER` and `CASH_OUT` categories.
 
-### Chronological data split
-D
+### Chronological split
+
 | Split | Steps | Transactions | Fraud cases |
-|---|---|---:|---:|
+|---|---:|---:|---:|
 | Training | 1–301 | 4,104,531 | 3,405 |
 | Validation | 302–355 | 1,009,353 | 558 |
 | Test | 356–743 | 1,248,736 | 4,250 |
 
-The test period was kept separate from model selection.
+The test period was kept separate from model selection. **Test-set generalisation has not yet been evaluated**, so the metrics below are validation metrics only.
 
-## Feature Engineering
-
-The model uses 22 pre-transaction features.
-
-**Static features**
-- Transaction amount
-- Original account balance
-- Destination account balance
-- Log-transformed transaction amount
-- Amount-to-balance ratio
-- Transaction type indicators
-
-**Velocity features**
-
-Historical account activity is calculated over three windows:
-
-- 1 step
-- 6 steps
-- 24 steps
-
-For both origin and destination accounts, the system calculates:
-- Historical transaction count
-- Historical transaction amount sum
-
-Velocity calculations use historical transactions only. Transactions from the current step are excluded from their own historical features.
-
-Post-transaction information was excluded from the final model to avoid temporal data leakage.
-
-## Model Performance
-
-Validation results for the selected XGBoost model:
+### Validation performance
 
 | Metric | Result |
 |---|---:|
@@ -73,38 +55,50 @@ Validation results for the selected XGBoost model:
 | Precision | 90.04% |
 | Recall | 74.55% |
 
-The threshold was selected on validation data to target at least 90% precision.
+The decision threshold was selected using validation data to target at least 90% precision. These results should not be interpreted as expected real-world performance.
 
-The model also underwent a shuffled-label diagnostic, which produced near-random validation performance.
+## Feature Engineering
 
-**Important:** These are validation results, not test-set results. Test-set generalisation has not yet been evaluated.
+The model uses 22 features available before the transaction decision.
 
-## Explainability
+### Static features
 
-SHAP TreeExplainer is used to explain flagged transactions.
+Examples include transaction amount, origin and destination account balances, log-transformed transaction amount, amount-to-balance ratio, and transaction-type indicators.
 
-The API returns up to three positive SHAP contributors for flagged predictions, helping identify features that increased the model's fraud-risk output.
+### Historical activity (velocity) features
 
-Global feature importance is available in:
+Historical activity is calculated over windows of **1, 6, and 24 steps** for both origin and destination accounts. The features include historical transaction counts and historical transaction-amount sums.
 
-`reports/shap_summary.png`
+The current transaction is excluded from its own historical features. Post-transaction information was excluded from the final model to avoid temporal data leakage.
 
-Individual explanations are expressed as SHAP contributions, not direct percentage-point changes in fraud probability.
+The scoring service uses Redis for the historical activity store. If the velocity feature builder reports degraded operation, the response includes `degraded: true`.
 
-## Backend and API
+## API
 
-The scoring service is implemented using FastAPI.
+Interactive API documentation is available at `/docs` when the service is running.
+
+### Authentication
+
+Client scoring endpoints require an API key in the `X-API-Key` header. The admin statistics endpoint uses a separate `X-Admin-Key` header. A client key is not a substitute for the admin key.
 
 ### Endpoints
 
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/health` | Checks API and model availability |
-| POST | `/api/score` | Scores a transaction |
+| `GET` | `/api/health` | Check API and model availability |
+| `POST` | `/api/score` | Score one transaction |
+| `POST` | `/api/score/batch` | Score a batch of 1–500 transactions |
+| `GET` | `/api/admin/stats` | Retrieve protected operational statistics and PSI results |
 
-The scoring endpoint requires an API key through the `X-API-Key` request header.
+### Individual scoring
 
-### Example transaction
+Example request:
+
+```http
+POST /api/score
+X-API-Key: <your-client-api-key>
+Content-Type: application/json
+```
 
 ```json
 {
@@ -118,296 +112,218 @@ The scoring endpoint requires an API key through the `X-API-Key` request header.
 }
 ```
 
-### Example response
+`transaction_id` is optional. If supplied, it must be a non-empty string of at most 128 characters. The request rejects unknown fields.
+
+Example response (illustrative):
 
 ```json
 {
   "score": 0.96,
   "decision": "flag",
   "reasons": [
-    "amount_to_balance_ratio increased fraud risk (SHAP: 0.XXXX)"
+    "Illustrative SHAP explanation"
   ],
   "model_version": "XGBoost Fraud Risk Scoring",
-  "latency_ms": 12.5
+  "latency_ms": 12.5,
+  "degraded": false
 }
 ```
 
-The response above is illustrative; actual scores, explanations, and latency depend on the input and runtime.
+The actual score, explanation, model version, latency, and degraded status depend on the request and runtime. A `flag` decision means the score meets or exceeds the configured threshold; otherwise the decision is `allow`.
 
-### Decision logic
+### Batch scoring
 
-- `allow`: predicted fraud probability is below the configured threshold.
-- `flag`: predicted fraud probability meets or exceeds the configured threshold.
+Use `POST /api/score/batch` with a `transactions` array containing between 1 and 500 transaction objects.
 
-## Database and Persistence
+```http
+POST /api/score/batch
+X-API-Key: <your-client-api-key>
+Content-Type: application/json
+```
 
-PostgreSQL stores scoring decisions.
+```json
+{
+  "transactions": [
+    {
+      "transaction_id": "txn-001",
+      "step": 300,
+      "type": "TRANSFER",
+      "amount": 500000,
+      "nameOrig": "C123456789",
+      "oldbalanceOrg": 500000,
+      "nameDest": "C987654321",
+      "oldbalanceDest": 0
+    },
+    {
+      "transaction_id": "txn-002",
+      "step": 301,
+      "type": "CASH_OUT",
+      "amount": 120000,
+      "nameOrig": "C123456780",
+      "oldbalanceOrg": 150000,
+      "nameDest": "C987654320",
+      "oldbalanceDest": 30000
+    }
+  ]
+}
+```
 
-Each persisted record includes:
-- Transaction type
-- Transaction amount
-- Fraud score
-- Decision
-- Model version
-- Scoring latency
-- Timestamp
+Transactions are processed chronologically. When two transactions have the same step, their input order is preserved. Results are returned in the original input order and include each transaction's original `index` and `transaction_id`. If no ID is supplied, the service generates one.
 
-SQLAlchemy handles database operations, while Alembic manages schema migrations.
+The batch response includes per-transaction results, a `degraded_count`, and total batch `latency_ms`. A transaction-level scoring failure is represented by an `error` field for that result. Successful decisions are persisted together.
 
-Database failures trigger rollback and a controlled HTTP 503 response.
+### Admin statistics and drift monitoring
+
+The admin endpoint requires `X-Admin-Key`:
+
+```http
+GET /api/admin/stats?window_hours=24
+X-Admin-Key: <your-admin-api-key>
+```
+
+`window_hours` defaults to 24 and accepts values from 1 to 720.
+
+The response includes total and flagged decisions, flag rate, degraded decisions and rate, p50/p95/maximum scoring latency, statistics grouped by model version, decision counts grouped by hour, and PSI results for monitored features and model scores.
+
+The admin flag rate is the proportion of stored decisions classified as `flag`; it is not a measurement of confirmed real-world fraud.
+
+#### PSI interpretation
+
+The drift monitor compares recent decision features and scores with a saved reference distribution.
+
+| PSI | Interpretation |
+|---:|---|
+| Below 0.10 | Stable |
+| 0.10 to below 0.25 | Watch |
+| 0.25 or above | Drift |
+
+A live PSI assessment requires at least **500 decisions** in the selected time window. Below that minimum, the endpoint reports `insufficient_data`; this is not evidence that the data is stable. Synthetic drift validation is documented in `reports/drift_validation.md`.
+
+## Persistence and Security
+
+- PostgreSQL stores scoring decisions, including the client, account identifier, feature values, score, decision, explanation reasons, model version, latency, and degraded status.
+- SQLAlchemy handles database access and Alembic manages schema migrations.
+- Client scoring and admin analytics use separate API keys.
+- Admin-key comparison uses constant-time comparison.
+- The production Compose override removes host port mappings for PostgreSQL and Redis while retaining the API port.
+- Do not commit `.env` files or real credentials. The credentials shown in the base Compose file are development defaults and must not be reused in a production environment.
 
 ## Technology Stack
 
-| Component | Technology |
+| Area | Technology |
 |---|---|
 | Language | Python 3.11 |
-| API framework | FastAPI |
+| API | FastAPI |
 | Validation | Pydantic |
-| Machine learning | XGBoost, Scikit-learn |
+| Machine learning | XGBoost, scikit-learn |
 | Explainability | SHAP |
 | Data processing | Pandas, NumPy, PyArrow |
-| Database | PostgreSQL |
-| ORM | SQLAlchemy |
-| Migrations | Alembic |
-| Authentication | API key authentication |
+| Database | PostgreSQL 16 |
+| ORM and migrations | SQLAlchemy, Alembic |
+| Historical activity store | Redis 7 |
 | Testing | Pytest |
+| Load testing | Locust |
+| Containers | Docker, Docker Compose |
+| CI | GitHub Actions |
 
-## Project Structure
+## Run Locally with Docker Compose
 
-```text
-fraud-scoring/
-│
-├── app/
-│   ├── routers/
-│   │   ├── health.py
-│   │   └── score.py
-│   ├── auth.py
-│   ├── config.py
-│   ├── database.py
-│   ├── main.py
-│   ├── model_loader.py
-│   ├── models.py
-│   ├── schemas.py
-│   ├── scoring.py
-│   └── velocity.py
-│
-├── src/
-│   ├── explain.py
-│   ├── features.py
-│   └── streaming_features.py
-│
-├── models/
-│   ├── fraud_xgboost.json
-│   └── model_metadata.json
-│
-├── notebooks/
-│   ├── 01_explore_and_baseline.ipynb
-│   └── 02_features_xgboost.ipynb
-│
-├── reports/
-│   ├── architecture.png
-│   ├── model_card.md
-│   └── shap_summary.png
-│
-├── tests/
-│   ├── conftest.py
-│   ├── test_auth.py
-│   ├── test_features.py
-│   ├── test_health.py
-│   ├── test_schemas.py
-│   ├── test_scoring.py
-│   └── test_velocity.py
-│
-├── alembic/
-├── alembic.ini
-├── requirements.txt
-├── .env.example
-├── notes.md
-└── README.md
-```
+### Prerequisites
 
-## Local Setup
+- Git
+- Docker Desktop with Docker Compose
 
 ### 1. Clone the repository
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/Aleesha0508/fraud-scoring.git
 cd fraud-scoring
 ```
 
-### 2. Create a virtual environment
+### 2. Configure environment variables
 
-Python 3.11 is recommended.
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install dependencies
+Create a local `.env` file from the example:
 
 ```bash
-python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
-### 4. Configure environment variables
+Set a strong `ADMIN_API_KEY` in `.env`. Do not share or commit secret values.
 
-Create a `.env` file using `.env.example` as a reference.
+The application configuration also supports `API_KEY` for compatibility with the authentication module. The current Compose file explicitly passes `ADMIN_API_KEY` to the API container; review the authentication configuration before adding or changing client-key environment variables.
 
-```env
-API_KEY=your-generated-secret-key
-```
-
-Generate a strong API key locally. Never commit `.env` or expose your API key.
-
-### 5. Set up PostgreSQL
-
-Install and start PostgreSQL, then create the application and test databases:
-
-```sql
-CREATE DATABASE fraud_scoring;
-CREATE DATABASE fraud_scoring_test;
-```
-
-The current database configuration uses:
-
-```text
-postgresql://localhost:5432/fraud_scoring
-```
-
-### 6. Run database migrations
-
-```bash
-alembic upgrade head
-```
-
-### 7. Start the API
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Interactive API documentation:
-
-`http://127.0.0.1:8000/docs`
-
-Health endpoint:
-
-`http://127.0.0.1:8000/api/health`
-
-## Running Tests
-
-Run the complete test suite:
-
-```bash
-python -m pytest -v
-```
-
-The tests cover:
-- Request validation
-- Static and velocity feature engineering
-- Health endpoint
-- API key authentication
-- Fraud scoring and database persistence
-- Flagged transaction explanations
-- Database failure handling
-- Velocity history and chronological ordering
-
-## Current Limitations
-
-- The dataset is synthetic and may not represent real transaction behaviour.
-- Test-set generalisation has not yet been evaluated.
-- The velocity tracker currently uses in-memory state and resets when the application restarts.
-- Transactions must arrive in nondecreasing chronological step order.
-- The current tracker is intended for a single-process prototype; multi-worker deployment requires shared state.
-- The selected decision threshold is provisional.
-- Production deployment would require further work on concurrency, distributed state, monitoring, and operational reliability.
-
-## Future Improvements
-
-- Redis-backed distributed velocity tracking.
-- Concurrent request handling and event-time ordering.
-- Model evaluation on the untouched chronological test set.
-- Containerization using Docker.
-- CI/CD and automated deployment.
-- Monitoring for model drift and changing fraud patterns.
-
-## Intended Use
-
-This project is an educational machine learning and backend engineering prototype for transaction fraud-risk scoring. It is not a production-ready financial fraud detection system.
-
-
-## Architecture
-
-```mermaid
-flowchart TD
-    A[Client] -->|API Key| B[FastAPI]
-    B --> C[XGBoost Model]
-    B --> D[(PostgreSQL)]
-    B --> E[(Redis)]
-    F[Admin] -->|Admin API Key| B
-    B --> G[PSI Drift Monitor]
-    G --> D
-    G --> H[Drift Reference]
-```
-
-### Security
-
-- FastAPI is the only publicly exposed service.
-- PostgreSQL and Redis are accessible only inside the Docker network.
-- Client and admin authentication use separate API keys.
-- Admin authentication uses constant-time key comparison.
-- Never expose database or Redis ports publicly.
-
-
-## Performance Benchmark
-
-Baseline Locust benchmark:
-
-| Metric | Result |
-|---|---:|
-| Requests | 190 |
-| Failed requests | 0 |
-| Failure rate | 0% |
-| Requests per second | 3.206 |
-| Average latency | 38.59 ms |
-| p50 latency | 28 ms |
-| p95 latency | 54 ms |
-| p99 latency | 400 ms |
-
-## Drift Monitoring
-
-- Population Stability Index (PSI) monitors changes in model input features and scores.
-- PSI below 0.10: Stable.
-- PSI from 0.10 to below 0.25: Watch.
-- PSI 0.25 or above: Drift.
-- At least 500 decisions are required for a live PSI assessment.
-- Synthetic drift validation passed all four checks.
-- The model was not retrained during drift monitoring.
-
-## Run Locally
-
-Requirements: Python 3.11+, Docker Desktop, Docker Compose.
-
-1. Clone the repository.
-2. Create `.env` using `.env.example`.
-3. Set `API_KEY` and `ADMIN_API_KEY`.
-4. Start the application:
+### 3. Start the services
 
 ```bash
 docker compose up -d --build
 ```
 
-5. Open Swagger UI:
+Check service status:
 
-http://localhost:8000/docs
+```bash
+docker compose ps
+```
 
-6. Run tests:
+### 4. Open the API
+
+- Swagger UI: <http://localhost:8000/docs>
+- Health check: <http://localhost:8000/api/health>
+
+### 5. Stop the services
+
+```bash
+docker compose down
+```
+
+To also remove the persisted PostgreSQL volume and its data:
+
+```bash
+docker compose down -v
+```
+
+Use the last command only when you intentionally want to delete the local database volume.
+
+### Production Compose override
+
+The repository also includes `compose.prod.yaml`, which removes host port mappings for PostgreSQL and Redis while retaining the API port. Review the configuration and supply production-grade secrets and infrastructure settings before using it in any deployed environment.
+
+## Run Tests
+
+With the project's Python environment activated and dependencies installed:
 
 ```bash
 python -m pytest -v
 ```
 
-## Dataset Disclaimer
+The current test suite result is **49 passed**. The suite covers request validation, authentication, scoring, feature engineering, velocity tracking, health checks, admin analytics, and drift calculations. Four dependency deprecation warnings were reported in the latest run.
 
-The fraud detection model was trained and evaluated using the synthetic PaySim mobile money transaction dataset. Results on synthetic data do not guarantee performance on real-world financial transactions.
+## Reports and Artifacts
+
+| File | Description |
+|---|---|
+| `models/fraud_xgboost.json` | Trained XGBoost model |
+| `models/model_metadata.json` | Model metadata |
+| `models/drift_reference.json` | Reference distributions used by PSI monitoring |
+| `reports/model_card.md` | Model documentation |
+| `reports/shap_summary.png` | Global SHAP summary |
+| `reports/benchmark_summary.md` | Load-test benchmark summary |
+| `reports/drift_report.md` | Drift-check report |
+| `reports/drift_validation.md` | Synthetic drift validation results |
+
+The recorded Locust baseline is a small initial benchmark, not a capacity or production-throughput claim. See `reports/benchmark_summary.md` for the recorded measurements and test context.
+
+## Limitations and Intended Use
+
+- PaySim is synthetic and may not represent real transaction behaviour or fraud patterns.
+- Test-set generalisation has not yet been evaluated.
+- PSI is a distribution-shift indicator; it does not prove that model accuracy has improved or degraded.
+- A live PSI result requires at least 500 decisions in the selected window.
+- The selected classification threshold is based on validation data and remains provisional.
+- This is an educational machine-learning and backend-engineering prototype, not a production-ready financial fraud detection system.
+
+## Future Work
+
+- Evaluate the frozen model and threshold on the untouched chronological test set.
+- Assess behaviour with representative, appropriately governed real-world data.
+- Extend operational monitoring and deployment hardening.
+- Evaluate concurrency and event-time ordering under more demanding workloads.
