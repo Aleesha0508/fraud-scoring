@@ -1,0 +1,67 @@
+{
+  "model": "Logistic Regression baseline",
+  "features": [
+    "amount",
+    "oldbalanceOrg",
+    "oldbalanceDest",
+    "log_amount",
+    "amount_to_balance_ratio",
+    "type_CASH_IN",
+    "type_CASH_OUT",
+    "type_DEBIT",
+    "type_PAYMENT",
+    "type_TRANSFER",
+    "dest_txn_count_1",
+    "dest_amount_sum_1",
+    "dest_txn_count_6",
+    "dest_amount_sum_6",
+    "dest_txn_count_24",
+    "dest_amount_sum_24",
+    "orig_txn_count_1",
+    "orig_amount_sum_1",
+    "orig_txn_count_6",
+    "orig_amount_sum_6",
+    "orig_txn_count_24",
+    "orig_amount_sum_24"
+  ],
+  "split": {
+    "train_steps": [
+      1,
+      301
+    ],
+    "validation_steps": [
+      302,
+      355
+    ],
+    "test_steps": [
+      356,
+      743
+    ],
+    "train_rows": 4104531,
+    "validation_rows": 1009353,
+    "test_rows": 1248736,
+    "train_fraud": 3405,
+    "validation_fraud": 558,
+    "test_fraud": 4250
+  },
+  "threshold_selection": "Best validation F1 (90% precision target unattainable)",
+  "threshold": 0.999991774559021,
+  "validation": {
+    "precision": 0.36538461538461536,
+    "recall": 0.23835125448028674
+  },
+  "test": {
+    "pr_auc": 0.4012386856352531,
+    "precision": 0.9299474605954466,
+    "recall": 0.24988235294117647,
+    "f1": 0.3939169139465875,
+    "confusion_matrix": {
+      "tn": 1244406,
+      "fp": 80,
+      "fn": 3188,
+      "tp": 1062
+    },
+    "flagged_transactions": 1142,
+    "fraud_prevalence": 0.0034034415601055788
+  }
+}
