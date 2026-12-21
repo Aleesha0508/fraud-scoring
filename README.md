@@ -44,7 +44,7 @@ In this dataset, fraudulent transactions occur in the `TRANSFER` and `CASH_OUT` 
 | Validation | 302–355 | 1,009,353 | 558 |
 | Test | 356–743 | 1,248,736 | 4,250 |
 
-The test period was kept separate from model selection. **Test-set generalisation has not yet been evaluated**, so the metrics below are validation metrics only.
+The model and decision threshold were selected using training and validation data. The chronological test period remained held out until final evaluation.
 
 ### Validation performance
 
@@ -55,7 +55,43 @@ The test period was kept separate from model selection. **Test-set generalisatio
 | Precision | 90.04% |
 | Recall | 74.55% |
 
-The decision threshold was selected using validation data to target at least 90% precision. These results should not be interpreted as expected real-world performance.
+The threshold was selected on validation data to target at least 90% precision.
+
+### Held-out test performance
+
+The frozen model and validation-selected threshold were evaluated on the later chronological test period.
+
+| Metric | XGBoost |
+|---|---:|
+| PR-AUC | 0.9653 |
+| Precision | 97.99% |
+| Recall | 76.89% |
+| F1 score | 0.8617 |
+| True positives | 3,268 |
+| False positives | 67 |
+| False negatives | 982 |
+| Flagged transactions | 3,335 |
+
+The threshold was not retuned on the test set.
+
+### Logistic regression baseline
+
+A logistic regression baseline was evaluated using the same 22 pre-transaction features and chronological split.
+
+| Metric | Logistic Regression | XGBoost |
+|---|---:|---:|
+| PR-AUC | 0.4012 | 0.9653 |
+| Precision | 93.00% | 97.99% |
+| Recall | 24.99% | 76.89% |
+| F1 score | 0.3939 | 0.8617 |
+| False positives | 80 | 67 |
+| Fraud detected | 1,062 | 3,268 |
+
+**Threshold comparison caveat:** XGBoost used the threshold selected on validation data to target at least 90% precision. Logistic regression could not meet that target and instead used its best validation F1 threshold. Both models used the same feature set and held-out test period, but their threshold-selection strategies differ.
+
+The test-set fraud prevalence was approximately 0.3403%, compared with approximately 0.0553% in validation. Precision and PR-AUC are prevalence-sensitive, so results should be interpreted in the context of this distribution difference.
+
+These are results on synthetic PaySim data, not evidence of expected real-world fraud detection performance.
 
 ## Feature Engineering
 
@@ -310,15 +346,35 @@ The current test suite result is **49 passed**. The suite covers request validat
 | `reports/drift_report.md` | Drift-check report |
 | `reports/drift_validation.md` | Synthetic drift validation results |
 
-The recorded Locust baseline is a small initial benchmark, not a capacity or production-throughput claim. See `reports/benchmark_summary.md` for the recorded measurements and test context.
+### Local API load-test benchmark
+
+The scoring endpoint was benchmarked using Locust with continuous requests and no artificial wait time. Statistics were reset after ramp-up.
+
+| Metric | 20 concurrent users | 30 concurrent users |
+|---|---:|---:|
+| Duration | 150 sec | 150 sec |
+| Requests | 12,656 | 13,888 |
+| Failed requests | 0 | 0 |
+| Throughput | 86.29 req/s | 96.20 req/s |
+| Average latency | 231.49 ms | 311.57 ms |
+| p50 latency | 210 ms | 300 ms |
+| p95 latency | 380 ms | 480 ms |
+| p99 latency | 720 ms | 650 ms |
+| Maximum latency | 1,243.81 ms | 1,339.61 ms |
+
+Both runs completed without failed requests. Increasing concurrency from 20 to 30 users increased throughput by approximately 11.5%, while average and p95 latency also increased.
+
+These measurements were collected locally on an Apple MacBook Air M2 using Docker Compose. They are development-machine benchmark results, not production capacity guarantees. The lower p99 in the 30-user run should not be interpreted as a consistent latency improvement.
+
+See `reports/benchmark_summary.md` for the benchmark methodology and additional context.
 
 ## Limitations and Intended Use
 
 - PaySim is synthetic and may not represent real transaction behaviour or fraud patterns.
-- Test-set generalisation has not yet been evaluated.
+- Model evaluation is based on a chronological held-out test period from the synthetic PaySim dataset.
 - PSI is a distribution-shift indicator; it does not prove that model accuracy has improved or degraded.
 - A live PSI result requires at least 500 decisions in the selected window.
-- The selected classification threshold is based on validation data and remains provisional.
+- The selected classification threshold was frozen using validation data before held-out test evaluation.
 - This is an educational machine-learning and backend-engineering prototype, not a production-ready financial fraud detection system.
 
 ## Future Work
