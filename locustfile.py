@@ -3,15 +3,14 @@ import os
 import uuid
 import random
 
-from locust import HttpUser, between, task
+from locust import HttpUser, task
 
 
 class FraudScoringUser(HttpUser):
-    """
-    Simulates a client sending individual fraud-scoring requests.
-    """
+    """Simulates clients sending continuous fraud-scoring requests."""
 
-    wait_time = between(1, 2)
+    # No artificial wait: measure the API under continuous request load.
+    wait_time = lambda self: 0
 
     def on_start(self):
         self.api_key = os.getenv("LOCUST_API_KEY")
@@ -32,21 +31,15 @@ class FraudScoringUser(HttpUser):
     def score_transaction(self):
         self.transaction_counter += 1
 
-        transaction_id = str(uuid.uuid4())
-        transaction_type = random.choice(
-            ["TRANSFER", "CASH_OUT", "PAYMENT", "DEBIT", "CASH_IN"]
-        )
-
-        amount = round(random.uniform(100, 100000), 2)
-        old_balance = round(random.uniform(10000, 500000), 2)
-
         payload = {
-            "transaction_id": transaction_id,
+            "transaction_id": str(uuid.uuid4()),
             "step": self.transaction_counter,
-            "type": transaction_type,
-            "amount": amount,
+            "type": random.choice(
+                ["TRANSFER", "CASH_OUT", "PAYMENT", "DEBIT", "CASH_IN"]
+            ),
+            "amount": round(random.uniform(100, 100000), 2),
             "nameOrig": f"C{uuid.uuid4().hex[:12]}",
-            "oldbalanceOrg": old_balance,
+            "oldbalanceOrg": round(random.uniform(10000, 500000), 2),
             "nameDest": f"M{uuid.uuid4().hex[:12]}",
             "oldbalanceDest": round(random.uniform(0, 500000), 2),
         }
@@ -58,7 +51,6 @@ class FraudScoringUser(HttpUser):
             name="/api/score",
             catch_response=True,
         ) as response:
-
             if response.status_code == 200:
                 response.success()
             else:
