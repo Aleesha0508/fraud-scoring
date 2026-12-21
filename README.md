@@ -335,3 +335,79 @@ The tests cover:
 ## Intended Use
 
 This project is an educational machine learning and backend engineering prototype for transaction fraud-risk scoring. It is not a production-ready financial fraud detection system.
+
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Client] -->|API Key| B[FastAPI]
+    B --> C[XGBoost Model]
+    B --> D[(PostgreSQL)]
+    B --> E[(Redis)]
+    F[Admin] -->|Admin API Key| B
+    B --> G[PSI Drift Monitor]
+    G --> D
+    G --> H[Drift Reference]
+```
+
+### Security
+
+- FastAPI is the only publicly exposed service.
+- PostgreSQL and Redis are accessible only inside the Docker network.
+- Client and admin authentication use separate API keys.
+- Admin authentication uses constant-time key comparison.
+- Never expose database or Redis ports publicly.
+
+
+## Performance Benchmark
+
+Baseline Locust benchmark:
+
+| Metric | Result |
+|---|---:|
+| Requests | 190 |
+| Failed requests | 0 |
+| Failure rate | 0% |
+| Requests per second | 3.206 |
+| Average latency | 38.59 ms |
+| p50 latency | 28 ms |
+| p95 latency | 54 ms |
+| p99 latency | 400 ms |
+
+## Drift Monitoring
+
+- Population Stability Index (PSI) monitors changes in model input features and scores.
+- PSI below 0.10: Stable.
+- PSI from 0.10 to below 0.25: Watch.
+- PSI 0.25 or above: Drift.
+- At least 500 decisions are required for a live PSI assessment.
+- Synthetic drift validation passed all four checks.
+- The model was not retrained during drift monitoring.
+
+## Run Locally
+
+Requirements: Python 3.11+, Docker Desktop, Docker Compose.
+
+1. Clone the repository.
+2. Create `.env` using `.env.example`.
+3. Set `API_KEY` and `ADMIN_API_KEY`.
+4. Start the application:
+
+```bash
+docker compose up -d --build
+```
+
+5. Open Swagger UI:
+
+http://localhost:8000/docs
+
+6. Run tests:
+
+```bash
+python -m pytest -v
+```
+
+## Dataset Disclaimer
+
+The fraud detection model was trained and evaluated using the synthetic PaySim mobile money transaction dataset. Results on synthetic data do not guarantee performance on real-world financial transactions.

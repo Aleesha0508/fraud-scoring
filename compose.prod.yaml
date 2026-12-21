@@ -1,0 +1,14 @@
+
+services:
+  api:
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped

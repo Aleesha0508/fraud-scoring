@@ -10,6 +10,7 @@ from app.models import ModelVersion
 from app.redis_velocity import RedisVelocityStore
 from app.routers import health, score
 from app.velocity import VelocityTracker
+from app.routers import admin, health, score
 
 
 def seed_model_version(metadata: dict, threshold: float) -> None:
@@ -91,3 +92,4 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(score.router)
+app.include_router(admin.router)

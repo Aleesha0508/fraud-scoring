@@ -1,0 +1,278 @@
+{
+    "reference_version": 1,
+    "model_name": "XGBoost Fraud Risk Scoring",
+    "model_features": [
+        "amount",
+        "oldbalanceOrg",
+        "oldbalanceDest",
+        "log_amount",
+        "amount_to_balance_ratio",
+        "type_CASH_IN",
+        "type_CASH_OUT",
+        "type_DEBIT",
+        "type_PAYMENT",
+        "type_TRANSFER",
+        "dest_txn_count_1",
+        "dest_amount_sum_1",
+        "dest_txn_count_6",
+        "dest_amount_sum_6",
+        "dest_txn_count_24",
+        "dest_amount_sum_24",
+        "orig_txn_count_1",
+        "orig_amount_sum_1",
+        "orig_txn_count_6",
+        "orig_amount_sum_6",
+        "orig_txn_count_24",
+        "orig_amount_sum_24"
+    ],
+    "monitored_features": [
+        "amount",
+        "oldbalanceOrg",
+        "oldbalanceDest",
+        "amount_to_balance_ratio",
+        "type_TRANSFER",
+        "dest_txn_count_1",
+        "dest_amount_sum_1",
+        "orig_txn_count_1",
+        "orig_amount_sum_1",
+        "orig_txn_count_24",
+        "score"
+    ],
+    "training_max_step": 301,
+    "training_rows": 4104531,
+    "sample_rows": 250000,
+    "max_sample_rows": 250000,
+    "bin_count_requested": 10,
+    "threshold": 0.94921416,
+    "created_at": "2026-12-20T19:53:04.856540+00:00",
+    "features": {
+        "amount": {
+            "edges": [
+                4215.281835937501,
+                9232.9498046875,
+                16947.821875000012,
+                35389.784375,
+                74378.33203125,
+                121415.74062500002,
+                175409.22343750004,
+                244432.03437500002,
+                361361.0781250002
+            ],
+            "reference_proportions": [
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1
+            ],
+            "reference_min": 0.10000000149011612,
+            "reference_max": 57229616.0,
+            "reference_mean": 161524.97749597384,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 10
+        },
+        "oldbalanceOrg": {
+            "edges": [
+                0.0,
+                2397.2000000000116,
+                14526.68017578125,
+                31061.400000000023,
+                70683.20000000007,
+                202000.9,
+                1863566.1125000014
+            ],
+            "reference_proportions": [
+                0.0,
+                0.4,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1
+            ],
+            "reference_min": 0.0,
+            "reference_max": 34712028.0,
+            "reference_mean": 840445.6066854936,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 8
+        },
+        "oldbalanceDest": {
+            "edges": [
+                0.0,
+                134993.1796875,
+                346512.69375000003,
+                674944.0625000006,
+                1305341.1500000008,
+                2803649.075
+            ],
+            "reference_proportions": [
+                0.0,
+                0.5,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1
+            ],
+            "reference_min": 0.0,
+            "reference_max": 277299712.0,
+            "reference_mean": 1005215.0995779043,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 7
+        },
+        "amount_to_balance_ratio": {
+            "edges": [
+                0.027254935167729855,
+                0.10722218602895742,
+                0.4299617737531664,
+                1.6226250648498546,
+                6.147312641143799,
+                34.74804916381867,
+                4136.859033203129,
+                31078.080078125004,
+                175131.34375000006
+            ],
+            "reference_proportions": [
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1,
+                0.1
+            ],
+            "reference_min": 1.1927323839699966e-06,
+            "reference_max": 57229616.0,
+            "reference_mean": 62160.91585952454,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 10
+        },
+        "type_TRANSFER": {
+            "edges": [
+                0.0
+            ],
+            "reference_proportions": [
+                0.0,
+                1.0
+            ],
+            "reference_min": 0.0,
+            "reference_max": 1.0,
+            "reference_mean": 0.081432,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 2
+        },
+        "dest_txn_count_1": {
+            "edges": [
+                0.0,
+                1.0
+            ],
+            "reference_proportions": [
+                0.0,
+                0.887768,
+                0.112232
+            ],
+            "reference_min": 0.0,
+            "reference_max": 32.0,
+            "reference_mean": 0.173508,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 3
+        },
+        "dest_amount_sum_1": {
+            "edges": [
+                0.0,
+                49562.808203125016
+            ],
+            "reference_proportions": [
+                0.0,
+                0.9,
+                0.1
+            ],
+            "reference_min": 0.0,
+            "reference_max": 27928768.0,
+            "reference_mean": 47164.60067638771,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 3
+        },
+        "orig_txn_count_1": {
+            "edges": [
+                0.0
+            ],
+            "reference_proportions": [
+                0.0,
+                1.0
+            ],
+            "reference_min": 0.0,
+            "reference_max": 1.0,
+            "reference_mean": 1.2e-05,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 2
+        },
+        "orig_amount_sum_1": {
+            "edges": [
+                0.0
+            ],
+            "reference_proportions": [
+                0.0,
+                1.0
+            ],
+            "reference_min": 0.0,
+            "reference_max": 497725.9375,
+            "reference_mean": 2.4920315546875,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 2
+        },
+        "orig_txn_count_24": {
+            "edges": [
+                0.0
+            ],
+            "reference_proportions": [
+                0.0,
+                1.0
+            ],
+            "reference_min": 0.0,
+            "reference_max": 1.0,
+            "reference_mean": 0.000172,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 2
+        },
+        "score": {
+            "edges": [
+                0.038077354431152344,
+                0.038240984082221985,
+                0.03848469629883766,
+                0.038607578724622726,
+                0.039118267595767975,
+                0.04496302455663681,
+                0.04985355958342552,
+                0.05277632176876068,
+                0.06189720332622528
+            ],
+            "reference_proportions": [
+                0.09602,
+                0.10374,
+                0.09914,
+                0.076412,
+                0.116396,
+                0.108268,
+                0.099912,
+                0.10008,
+                0.100024,
+                0.100008
+            ],
+            "reference_min": 0.03212149813771248,
+            "reference_max": 0.9612838625907898,
+            "reference_mean": 0.050064824064046144,
+            "reference_sample_count": 250000,
+            "actual_bin_count": 10
+        }
+    }
+}

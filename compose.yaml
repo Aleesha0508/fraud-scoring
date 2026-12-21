@@ -41,6 +41,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://fraud_user:fraud_dev_password@db:5432/fraud_scoring
       REDIS_URL: redis://redis:6379/0
       REDIS_TTL_SECONDS: 604800
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
       REDIS_KEY_PREFIX: vel
     depends_on:
       db:

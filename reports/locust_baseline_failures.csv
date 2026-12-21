@@ -1,0 +1,2 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/score,"CatchResponseError('HTTP 401: {""detail"":""Invalid or missing API key""}')",190,2026-12-20T16:18:54Z,2026-12-20T16:19:53Z

@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     # Temporary compatibility with the existing authentication module.
     # This will be removed when per-client API keys are implemented.
     api_key: str | None = None
+    admin_api_key: str | None = None
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
